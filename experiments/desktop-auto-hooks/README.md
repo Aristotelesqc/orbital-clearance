@@ -74,7 +74,7 @@ One card among several approvals is not a go: the native review is still decidin
 
 ## What it touches
 
-The isolation rule proposed in PR #1 asks for a profile separate from the contributor's own.
+[AGENTS.md](../../AGENTS.md) asks for tests isolated from the contributor's installed profile.
 **This phase is an exception, chosen by the owner:** it runs in the daily Windows account.
 
 | Touched | Undone by |
