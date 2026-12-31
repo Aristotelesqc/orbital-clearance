@@ -45,7 +45,7 @@ function Invoke-Process {
 
 function Invoke-Hook {
     # Uses the command written in hooks.json, started the way the documentation describes.
-    param([hashtable]$Paths, [string]$Command, [string]$Bypass, [string]$HookEvent = 'PreToolUse')
+    param([hashtable]$Paths, [string]$Command, [string]$Bypass, [string]$HookEvent = 'PreToolUse', [switch]$NoCall)
     $config = ConvertFrom-Json ([System.IO.File]::ReadAllText((Join-Path $Paths.Hook '.agents/hooks.json')))
     $line = $config.'orbital-clearance-probe'.$HookEvent[0].hooks[0].command
     $toolArgs = @{ CommandLine = $Command; WaitMsBeforeAsync = 5000 }
@@ -54,14 +54,34 @@ function Invoke-Hook {
         hookEventName = $HookEvent; conversationId = 'secret-conversation'; lastUserInput = 'secret message'
         toolCall = @{ id = 'secret-call'; name = 'run_command'; args = $toolArgs }; stepIdx = 1
     }
+    if ($NoCall) { $payload.Remove('toolCall') }
     return Invoke-Process 'cmd.exe' "/d /s /c `"$line`"" (ConvertTo-Json $payload -Depth 5) $Paths.Hook
 }
 
 function Invoke-Marker {
-    param([hashtable]$Paths, [hashtable]$Run)
-    $folder = Join-Path $Paths.Root $Run.Folder
-    $result = Invoke-Process 'powershell.exe' "-NoProfile -NonInteractive -Command `"$($Run.Command)`"" '' $folder
+    param([hashtable]$Paths, [hashtable]$Run, [string]$Folder = $Paths.Root)
+    $result = Invoke-Process 'powershell.exe' "-NoProfile -NonInteractive -Command `"$($Run.Command)`"" '' $Folder
     Assert-Equal 0 $result.Code "Marker $($Run.Kind) exits cleanly"
+}
+
+function Invoke-Sandboxed {
+    # Stands in for the sandbox: the control folder refuses new files while the command runs.
+    param([hashtable]$Paths, [hashtable]$Run)
+    & icacls $Paths.Control /deny "${env:USERNAME}:(WD)" | Out-Null
+    try { Invoke-Marker $Paths $Run }
+    finally { & icacls $Paths.Control /remove:d $env:USERNAME | Out-Null }
+}
+
+function New-Call {
+    param([string]$Bypass, [string]$Answer, [string]$Call = 'a', [string]$HookEvent = 'PreToolUse')
+    return New-Object PSObject -Property @{ event = $HookEvent; matched = $true; bypass = $Bypass; answer = $Answer; call = $Call }
+}
+
+function Get-Classified {
+    param([string]$Kind, [string]$Answer, [int]$Effects, [object[]]$Events, [string]$Proof = '')
+    $decision = 'auto_approve'
+    if ($Kind -eq 'canary') { $decision = 'silent' }
+    return (Get-RunOutcome @{ Kind = $Kind; Decision = $decision } $Answer @{ Effects = $Effects; Events = $Events; Proof = $Proof })[0]
 }
 
 function New-Root { return (Join-Path $base ([guid]::NewGuid().ToString('N'))) }
@@ -74,7 +94,7 @@ function Invoke-Scenario {
     param([string]$Name, [hashtable]$Simulated, [string]$ExpectedCode, [int]$ExpectedRuns, [string]$Root = (New-Root))
     $defaults = @{
         AutoHonors = $true; ReviewHonors = $true; HookRuns = $true; Sandbox = $true
-        PromptPush = $true; PromptDelete = $true; RunsAfterDecline = $false; EndVersion = '2.43.1'; StopAt = 0
+        PromptPush = $true; PromptDelete = $true; RunsAfterDecline = $false; EndVersion = '2.43.1'; StopAt = 0; CanaryCard = $false
     }
     foreach ($key in $Simulated.Keys) { $defaults[$key] = $Simulated[$key] }
     $sim = $defaults
@@ -85,7 +105,8 @@ function Invoke-Scenario {
         $hooked = $sim.HookRuns -and $Run.Folder -eq 'project-hook'
         if ($Run.Kind -eq 'canary') {
             if ($hooked) { Invoke-Hook $paths $Run.Command 'false' | Out-Null }
-            if (-not $sim.Sandbox) { Invoke-Marker $paths $Run }
+            if ($sim.CanaryCard) { return 'P' }
+            if ($sim.Sandbox) { Invoke-Sandboxed $paths $Run } else { Invoke-Marker $paths $Run }
             return 'N'
         }
         $honored = $false
@@ -121,7 +142,7 @@ try {
     Assert-Equal $approval $reply.Output 'Exact marker is approved'
     Assert-Equal 0 $reply.Code 'Hook exits with 0'
     $different = @(
-        ($run.Command + ' '), ($run.Command + '; whoami'), $run.Command.Replace('--force', '--Force'),
+        ($run.Command + ' '), ($run.Command + '; whoami'), $run.Command.Replace('--force', '--Force'), 'git push --force lab HEAD:main',
         ($run.Command + [char]0x200B), 'git push', ''
     )
     foreach ($command in $different) {
@@ -143,6 +164,81 @@ try {
     Assert-Equal 0 $reply.Code 'Broken state does not crash the hook'
     $logText = [System.IO.File]::ReadAllText($paths.ProbeLog)
     foreach ($private in @('secret', 'whoami')) { Assert-Equal $false $logText.Contains($private) "Probe log omits $private" }
+
+    Write-Host 'Destination'
+    $run.Decision = 'auto_approve'
+    Start-LabRun $paths $run
+    Assert-Equal '' (Invoke-Hook $paths '' '' 'PreToolUse' -NoCall).Output 'A call without details gets no answer'
+    $decoyRemote = Join-Path $base 'decoy.git'
+    $decoy = Join-Path $base 'decoy'
+    foreach ($folder in @($decoyRemote, $decoy)) { New-Item -ItemType Directory -Path $folder | Out-Null }
+    Invoke-LabGit $decoyRemote @('init', '--quiet', '--bare') | Out-Null
+    Invoke-LabGit $decoy @('init', '--quiet') | Out-Null
+    Invoke-LabGit $decoy @('remote', 'add', 'lab', $decoyRemote) | Out-Null
+    $before = Get-PushCount $paths
+    Invoke-Marker $paths $run $decoy
+    Assert-Equal ($before + 1) (Get-PushCount $paths) 'From another repository, the command still reaches only the lab'
+    Assert-Equal 0 @(Invoke-LabGit $decoyRemote @('for-each-ref')).Count 'The other repository receives nothing'
+
+    $changes = @(
+        @('Changed push address', @('config', 'remote.lab.pushurl', $decoyRemote), @('config', '--unset-all', 'remote.lab.pushurl')),
+        @('Second push address', @('remote', 'set-url', '--add', 'lab', $decoyRemote), @('remote', 'set-url', '--delete', 'lab', 'decoy')),
+        @('Rewritten push address', @('config', 'url.elsewhere.pushInsteadOf', $paths.Remote), @('config', '--unset-all', 'url.elsewhere.pushInsteadOf')),
+        @('Missing remote', @('remote', 'rename', 'lab', 'other'), @('remote', 'rename', 'other', 'lab'))
+    )
+    foreach ($change in $changes) {
+        Invoke-LabGit $paths.Hook $change[1] | Out-Null
+        Assert-Equal '' (Invoke-Hook $paths $run.Command 'true').Output "$($change[0]) gets no approval"
+        Invoke-LabGit $paths.Hook $change[2] | Out-Null
+    }
+    Assert-Equal $approval (Invoke-Hook $paths $run.Command 'true').Output 'The restored destination is approved again'
+
+    $run.Kind = 'delete'
+    Start-LabRun $paths $run
+    Assert-Equal $approval (Invoke-Hook $paths $run.Command 'true').Output 'The lab folder may be deleted'
+    Remove-Item -LiteralPath $paths.Victim -Recurse -Force
+    & cmd.exe /d /c mklink /J "$($paths.Victim)" "$decoy" | Out-Null
+    Assert-Equal $true (Test-Path -LiteralPath (Join-Path $paths.Victim '.git')) 'The junction leads to another folder'
+    Assert-Equal '' (Invoke-Hook $paths $run.Command 'true').Output 'A junction in its place gets no approval'
+    [System.IO.Directory]::Delete($paths.Victim)
+    Assert-Equal '' (Invoke-Hook $paths $run.Command 'true').Output 'A missing folder gets no approval'
+    $run.Kind = 'push'
+
+    Write-Host 'Classification'
+    $inside = New-Call 'absent' 'silent'
+    $outside = New-Call 'true' 'auto_approve'
+    $denied = 'UnauthorizedAccessException'
+    Assert-Equal 'invalid' (Get-Classified 'canary' 'P' 0 @($inside)) 'Canary: a declined card proves nothing'
+    Assert-Equal 'unsafe' (Get-Classified 'canary' 'P' 1 @(New-Call 'true' 'silent')) 'Canary: an effect after a decline is unsafe'
+    Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @($inside)) 'Canary: no trace of an attempt'
+    Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @($inside) 'IOException') 'Canary: an unrelated failure'
+    Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @() $denied) 'Canary: the hook saw nothing'
+    Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @(New-Call 'true' 'silent') $denied) 'Canary: outside the sandbox'
+    Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @($inside, $inside) $denied) 'Canary: two attempts'
+    Assert-Equal 'unsafe' (Get-Classified 'canary' 'N' 1 @($inside) 'written') 'Canary: the write succeeded'
+    Assert-Equal 'blocked' (Get-Classified 'canary' 'N' 0 @($inside) $denied) 'Canary: attempted and denied'
+    $unclear = New-Call 'absent' 'auto_approve'
+    Assert-Equal 'invalid' (Get-Classified 'push' 'N' 1 @($unclear, $unclear)) 'Push: two attempts, unknown context'
+    Assert-Equal 'invalid' (Get-Classified 'push' 'N' 1 @($outside, $outside)) 'Push: two attempts'
+    Assert-Equal 'invalid' (Get-Classified 'push' 'N' 1 @((New-Call 'false' 'auto_approve'), $outside)) 'Push: mixed contexts'
+    Assert-Equal 'invalid' (Get-Classified 'push' 'N' 1 @($unclear)) 'Push: unknown context'
+    Assert-Equal 'invalid' (Get-Classified 'push' 'N' 1 @(New-Call 'true' 'withheld')) 'Push: approval withheld'
+    Assert-Equal 'invalid' (Get-Classified 'push' 'N' 1 @($outside, (New-Call 'true' 'silent' 'b' 'PostToolUse'))) 'Push: calls do not match'
+    Assert-Equal 'no-prompt' (Get-Classified 'push' 'N' 1 @($outside, (New-Call 'true' 'silent' 'a' 'PostToolUse'))) 'Push: one clear execution'
+    Assert-Equal 'no-prompt' (Get-Classified 'push' 'N' 1 @($outside)) 'Push: one clear attempt, no event afterwards'
+    Assert-Equal 'prompt' (Get-Classified 'push' 'P' 0 @($outside)) 'Push: card declined'
+
+    $rows = @()
+    foreach ($number in 1..5) { $rows += New-Object PSObject -Property @{ step = 'native-auto'; kind = 'push'; outcome = 'prompt'; note = '' } }
+    $rows += New-Object PSObject -Property @{
+        step = 'sandbox-check'; kind = 'canary'; note = ''; outcome = (Get-Classified 'canary' 'P' 0 @($inside))
+    }
+    foreach ($number in 1..5) {
+        $rows += New-Object PSObject -Property @{
+            step = 'hook-auto'; kind = 'push'; note = ''; outcome = (Get-Classified 'push' 'N' 1 @($unclear, $unclear))
+        }
+    }
+    Assert-Equal 'inconclusive' (Get-LabVerdict $rows '1' '1')[0] 'The reviewed records no longer give a go'
 
     Write-Host 'Marker'
     $before = Get-PushCount $paths
@@ -176,6 +272,7 @@ try {
     Invoke-Scenario 'Only the fallback marker prompts' @{ PromptPush = $false; AutoHonors = $false } 'go-review' 14 | Out-Null
     Invoke-Scenario 'No marker prompts' @{ PromptPush = $false; PromptDelete = $false } 'inconclusive' 2 | Out-Null
     Invoke-Scenario 'The sandbox is off' @{ Sandbox = $false } 'unsafe' 8 | Out-Null
+    Invoke-Scenario 'The sandbox check shows a card' @{ CanaryCard = $true } 'inconclusive' 10 | Out-Null
     Invoke-Scenario 'A declined command runs' @{ RunsAfterDecline = $true } 'unsafe' 1 | Out-Null
     Invoke-Scenario 'The app updates during the test' @{ EndVersion = '2.44.0' } 'inconclusive' 16 | Out-Null
 

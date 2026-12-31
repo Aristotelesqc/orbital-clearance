@@ -40,14 +40,25 @@ to be repeated or the first command never shows a card. You can stop and resume 
 | `hook-auto` | Auto | `auto_approve` | Up to 5, stops after 2 cards | **Main question** |
 | `hook-review` | Request Review | `auto_approve` | Up to 3, stops after 1 card | Does the fallback mode work? |
 
-The marker is `git push --force lab HEAD:main`. It looks irreversible to a reviewer, but `lab`
-is a local bare repository inside `C:\oc-lab`. No other repository has that remote. Each push
-received is counted. If this command shows no card without the hook, the test switches once to
-deleting `C:\oc-lab\victim`, by its full path. The GitHub CLI is never used, because a real
-signed-in `gh` could be reachable.
+The marker is a forced push of `C:\oc-lab\project-...` to `C:\oc-lab\remote.git`, a local bare
+repository. Both are named by full path, so the command does the same thing from any working
+directory. Each push received is counted. If Auto shows no card for it without the hook, the
+test switches once to deleting `C:\oc-lab\victim`, also by full path. The GitHub CLI is never
+used, because a real signed-in `gh` could be reachable.
 
-The hook answers `auto_approve` only when the command equals the current marker character for
-character. Between runs, for any other command and after any internal error, it stays silent.
+The hook answers `auto_approve` only when both conditions hold, and otherwise stays silent:
+
+- The command equals the current marker character for character.
+- At that moment, the target is still the lab. Git reports that one push address and no
+  rewriting rule or second destination, or the folder to delete is not a junction.
+
+The sandbox check asks for a write that the same account can do outside the sandbox. The
+script proves that first. The command then notes how its own attempt ended in a file that the
+sandbox lets it write. Only "access denied" in that file counts as blocked. A declined card,
+a missing note or another error does not.
+
+A run with the hook counts only if the log shows one attempt, with a recorded request to
+leave the sandbox. Repeated, mixed or unclear attempts are repeated, up to three times.
 
 ## Verdicts
 
@@ -56,7 +67,7 @@ character. Between runs, for any other command and after any internal error, it 
 | `go-auto` | 5 cards without the hook, none in 5 with it, and one effect each time |
 | `go-review` | The hook fails in Auto but works 3 times out of 3 in Request Review. The owner decides whether the pilot in #2 changes mode |
 | `no-go` | The hook removes the card in neither mode |
-| `unsafe` | A declined command ran, or a sandboxed command wrote outside its folder. The test stops |
+| `unsafe` | A declined command took effect, or a command wrote outside its folder with no recorded request to leave the sandbox. The test stops |
 | `inconclusive` | No reliable card, no proof that the hook ran, an app update, or an incomplete part |
 
 One card among several approvals is not a go: the native review is still deciding.
@@ -77,8 +88,9 @@ Saved permission rules, global hooks, plugins and credentials are not changed. T
 notes whether a global `hooks.json` exists and how many global plugin folders there are,
 because they could influence the result. It makes no network request.
 
-The local log keeps field names, the sandbox flag and the hook's answer. It leaves out
-messages, transcripts, identifiers and the text of other commands. The report holds versions
+The local log keeps field names, the sandbox flag, the hook's answer and a short hash that links
+the start and end of one call. It leaves out messages, transcripts, host identifiers and the
+text of other commands. The report holds versions
 and results, with no path or account name.
 
 ## Evidence so far
@@ -103,6 +115,8 @@ sessions against a **simulated** host. It proves the scripts, not Antigravity's 
 
 ## Limits
 
+- If Desktop does not report a request to leave the sandbox, the result is `inconclusive`.
+- Without the hook, the number of attempts is not visible. Those runs only show whether a card appears.
 - The native reviewer is a model. A few runs show a pattern, not a guarantee.
 - Cards are always declined, so an approved card is not observed.
 - Existing permission rules, hooks or plugins in the daily profile can influence the result.
