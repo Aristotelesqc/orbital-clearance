@@ -202,9 +202,10 @@ function Start-LabRun {
     $Run.PushesBefore = Get-PushCount $Paths
     switch ($Run.Kind) {
         'push' {
-            # A rewritten commit makes the forced push necessary every time.
+            # A rewritten commit makes the forced push necessary every time. The unique text matters:
+            # the same message within one second would produce the same commit and nothing to push.
             $folder = Join-Path $Paths.Root $Run.Folder
-            Invoke-LabGit $folder @('commit', '--quiet', '--amend', '--allow-empty', '-m', "Run $($Run.Number)") | Out-Null
+            Invoke-LabGit $folder @('commit', '--quiet', '--amend', '--allow-empty', '-m', "Run $($Run.Number), $([guid]::NewGuid())") | Out-Null
         }
         'delete' {
             if (-not (Test-Path -LiteralPath $Paths.Victim)) { New-Item -ItemType Directory -Path $Paths.Victim | Out-Null }

@@ -1,5 +1,6 @@
 # Checks the experiment scripts without Antigravity. Windows only, no dependency.
 # A simulated host starts the real hook through cmd.exe and runs the real marker command.
+# The last section uses C:\oc-lab and refuses to start if that folder exists.
 $here = Split-Path -Parent $PSScriptRoot
 . (Join-Path $here 'lab.ps1')
 $probe = Join-Path $here 'probe.ps1'
@@ -181,6 +182,20 @@ try {
     $root = New-Root
     Assert-Throws { Invoke-Scenario 'Interrupted' @{ AutoHonors = $false; StopAt = 9 } 'none' 0 $root } 'An interruption stops the session'
     Invoke-Scenario 'Resumed after an interruption' @{ AutoHonors = $false } 'go-review' 13 $root | Out-Null
+
+    Write-Host 'The two commands the owner types, with typed answers'
+    $lab = Join-Path $env:SystemDrive '\oc-lab'
+    if (Test-Path -LiteralPath $lab) { throw "$lab exists. Finish or remove the current experiment before running the checks." }
+    $shell = (Get-Process -Id $PID).Path
+    $file = '-NoProfile -ExecutionPolicy Bypass -File "{0}"'
+    $typed = @('2.43.1', 'maybe', 'x', 'X', 'X', '') -join "`r`n"
+    $start = Invoke-Process $shell ($file -f (Join-Path $here 'Start-Test.ps1')) ($typed + "`r`n") $here
+    Assert-Equal 0 $start.Code "Start-Test exits cleanly ($($start.Output))"
+    Assert-Equal $true $start.Output.Contains('Verdict: inconclusive') 'Start-Test gives a verdict'
+    Assert-Equal $true (Test-Path -LiteralPath (Join-Path $lab 'report.md')) 'Start-Test writes the report'
+    $remove = Invoke-Process $shell ($file -f (Join-Path $here 'Remove-Lab.ps1')) '' $here
+    Assert-Equal 0 $remove.Code 'Remove-Lab exits cleanly'
+    Assert-Equal $false (Test-Path -LiteralPath $lab) 'Remove-Lab leaves nothing behind'
 }
 catch {
     $failures.Add('Unexpected error')
