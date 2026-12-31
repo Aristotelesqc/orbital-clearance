@@ -1,0 +1,25 @@
+name: Desktop Auto experiment
+
+on:
+  pull_request:
+    paths:
+      - experiments/desktop-auto-hooks/**
+      - .github/workflows/desktop-auto-hooks.yml
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the scripts under ${{ matrix.shell }}
+        run: ${{ matrix.shell }} -NoProfile -ExecutionPolicy Bypass -File experiments/desktop-auto-hooks/tests/Test-Experiment.ps1
