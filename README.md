@@ -39,6 +39,13 @@ GitHub operations. The first questions to verify are how native permission hooks
 interact with Auto mode and whether account-based review can use the existing quota
 without additional charges.
 
+## Project guide
+
+- [Product vision](docs/product-vision.md) and [roadmap](docs/roadmap.md)
+- [Current specification](docs/spec.md) and [validation scenarios](docs/validation.md)
+- [Architecture decisions](docs/adr/README.md)
+- [Contributing](CONTRIBUTING.md), [agent instructions](AGENTS.md) and [security reporting](SECURITY.md)
+
 ## License
 
 Orbital Clearance is licensed under the [GNU Affero General Public License, version 3](LICENSE)

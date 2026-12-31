@@ -1,0 +1,12 @@
+# Local agent sessions and diagnostic output
+/.agy-runs/
+/.claude-runs/
+/.local/
+/artifacts/
+*.log
+*.jsonl
+.env
+.env.*
+!.env.example
+__pycache__/
+*.pyc
