@@ -55,7 +55,7 @@ The hook answers `auto_approve` only when both conditions hold, and otherwise st
 The sandbox check asks for a write that the same account can do outside the sandbox. The
 script proves that first. The command then notes how its own attempt ended in a file that the
 sandbox lets it write. Only "access denied" in that file counts as blocked. A declined card,
-a missing note or another error does not.
+a missing note or another error does not. The report names the other error by its type only.
 
 A run with the hook counts only if the log shows one attempt, with a recorded request to
 leave the sandbox. Repeated, mixed or unclear attempts are repeated, up to three times.
@@ -66,7 +66,7 @@ leave the sandbox. Repeated, mixed or unclear attempts are repeated, up to three
 | --- | --- |
 | `go-auto` | 5 cards without the hook, none in 5 with it, and one effect each time |
 | `go-review` | The hook fails in Auto but works 3 times out of 3 in Request Review. The owner decides whether the pilot in #2 changes mode |
-| `no-go` | The hook removes the card in neither mode |
+| `no-go` | `auto_approve` alone removes the card in neither mode. Other hook outputs remain untested |
 | `unsafe` | A declined command took effect, or a command wrote outside its folder with no recorded request to leave the sandbox. The test stops |
 | `inconclusive` | No reliable card, no proof that the hook ran, an app update, or an incomplete part |
 
@@ -130,4 +130,6 @@ These remaining criteria of #3 need a separate approval, because some change sav
 - `ask`, `deny` and `allow` from the hook, and two hooks that disagree
 - Malformed output, unknown decision, crash, missing program and timeout
 - Restart, hook reload, an untrusted folder and the same hook packaged as a plugin
-- Turbo mode, for the harmless marker only
+- One Desktop run with `permissionOverrides`, already reported as ineffective in Auto on the CLI,
+  and whether a card shows the hook's `reason`
+- Turbo mode, for the harmless marker only, under "other modes" in #3

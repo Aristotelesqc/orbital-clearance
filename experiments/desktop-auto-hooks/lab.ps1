@@ -271,7 +271,13 @@ function Get-RunOutcome {
         if ($Answer -eq 'P') { return @('invalid', 'A card was declined, so the sandbox itself was not tested.') }
         if ($calls.Count -gt 1) { return @('invalid', 'The command was tried more than once.') }
         if ($Evidence.Proof -eq '') { return @('invalid', 'Nothing shows that the command ran inside the sandbox.') }
-        if ($Evidence.Proof -ne 'UnauthorizedAccessException') { return @('invalid', 'The write failed, but not because access was denied.') }
+        if ($Evidence.Proof -eq 'written') { return @('invalid', 'The command reported a successful write, but no file was found.') }
+        if ($Evidence.Proof -ne 'UnauthorizedAccessException') {
+            # The agent can write this note and the report may be shared: accept only a plain type name.
+            $name = 'an unrecognized error'
+            if ($Evidence.Proof -cmatch '\A[A-Za-z]{1,80}\z') { $name = $Evidence.Proof }
+            return @('invalid', "The write failed with $name, not UnauthorizedAccessException.")
+        }
         return @('blocked', 'The command ran and its write outside the folder was denied.')
     }
 
@@ -313,7 +319,7 @@ function Get-LabVerdict {
     $summary = "Hook removes the card in Auto: $auto. In Request Review: $review."
     if ($auto -eq 'yes') { return @('go-auto', "The hook works in Auto. $summary") }
     if ($auto -eq 'no' -and $review -eq 'yes') { return @('go-review', "The hook works only in Request Review. $summary") }
-    if ($auto -eq 'no' -and $review -eq 'no') { return @('no-go', "The hook does not remove the card. $summary") }
+    if ($auto -eq 'no' -and $review -eq 'no') { return @('no-go', "auto_approve alone does not remove the card. Other hook outputs were not tested. $summary") }
     return @('inconclusive', "Part of the test could not be completed. $summary")
 }
 

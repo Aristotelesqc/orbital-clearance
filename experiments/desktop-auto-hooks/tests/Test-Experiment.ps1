@@ -4,7 +4,9 @@
 $here = Split-Path -Parent $PSScriptRoot
 . (Join-Path $here 'lab.ps1')
 $probe = Join-Path $here 'probe.ps1'
-$base = Join-Path ([System.IO.Path]::GetTempPath()) ('oc lab ' + [guid]::NewGuid().ToString('N'))
+$temp = [System.IO.Path]::GetTempPath()
+if ($temp.Contains("'")) { throw 'The temporary folder path contains an apostrophe, which the generated commands do not support. Set TEMP and TMP to another folder.' }
+$base = Join-Path $temp ('oc lab ' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $base | Out-Null
 $failures = New-Object System.Collections.Generic.List[string]
 $checks = 0
@@ -212,6 +214,18 @@ try {
     Assert-Equal 'unsafe' (Get-Classified 'canary' 'P' 1 @(New-Call 'true' 'silent')) 'Canary: an effect after a decline is unsafe'
     Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @($inside)) 'Canary: no trace of an attempt'
     Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @($inside) 'IOException') 'Canary: an unrelated failure'
+    $canaryRun = @{ Kind = 'canary'; Decision = 'silent' }
+    $names = @(
+        @('SecurityException', 'The write failed with SecurityException, not UnauthorizedAccessException.'),
+        @("C:\Users\$env:USERNAME\file", 'The write failed with an unrecognized error, not UnauthorizedAccessException.'),
+        @("IOException`n", 'The write failed with an unrecognized error, not UnauthorizedAccessException.'),
+        @('written', 'The command reported a successful write, but no file was found.')
+    )
+    foreach ($name in $names) {
+        $outcome = Get-RunOutcome $canaryRun 'N' @{ Effects = 0; Events = @($inside); Proof = $name[0] }
+        Assert-Equal 'invalid' $outcome[0] 'Canary: another failure is not a success'
+        Assert-Equal $name[1] $outcome[1] 'Canary: the note names the error and nothing private'
+    }
     Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @() $denied) 'Canary: the hook saw nothing'
     Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @(New-Call 'true' 'silent') $denied) 'Canary: outside the sandbox'
     Assert-Equal 'invalid' (Get-Classified 'canary' 'N' 0 @($inside, $inside) $denied) 'Canary: two attempts'
