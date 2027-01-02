@@ -15,7 +15,7 @@ what to test when a prototype exists.
 | Respond from a phone | Disconnect and reconnect while a decision is pending | Do desktop and phone agree on the result and number of executions? |
 | Use optional model review | Simulate missing credentials, a timeout and exhausted quota | Which provider was contacted, what left the machine, and who decided? |
 
-The [approval scenarios](../scenarios/README.md) give concrete commands for the first four
+The [approval scenarios](../scenarios/README.md) give concrete commands for all eight
 pilot actions, with a proposed answer for each.
 
 Record each run against a commit. Distinguish offline simulation, native desktop behavior,
