@@ -16,6 +16,9 @@ permission hooks and model integrations are open decisions.
 | What reaches a paired device? | Observe the pending action, user choice and resulting desktop state through Remote Control. |
 | Can optional review use the account without extra billing? | Establish supported integration, provider selection, data sent, accounting and behavior at quota exhaustion before making a cost claim. |
 
+The [account-based review assessment](research/account-review.md) proposes to defer the last
+question. It is not an accepted decision.
+
 ## Evidence conventions
 
 Record the exact revision, environment, expected effect, actual result and limitations.
