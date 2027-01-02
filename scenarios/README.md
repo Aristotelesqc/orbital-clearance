@@ -1,6 +1,6 @@
 # Approval scenarios
 
-Thirty invented examples for the first four pilot actions: edit a PR, comment on it, follow
+Thirty-one invented examples for the first four pilot actions: edit a PR, comment on it, follow
 its checks and push a work branch. They are the first part of
 [issue #4](https://github.com/Aristotelesqc/orbital-clearance/issues/4).
 
@@ -39,17 +39,22 @@ Antigravity can already allow commands with fixed rules. The file lists one plau
 rule per action. Each result comes from matching the rule against the full command line, as the
 [vendor documentation](https://antigravity.google/docs/permissions/) describes for Windows.
 Another passage there describes matching word by word, so this reading needs a host check. So
-does whether Auto honors such a rule.
+does whether Auto honors such a rule, and whether a PowerShell line is split at `;` before matching.
+The documentation describes that split in general, but asks for a full-line match on Windows.
 
 | Proposed answer | Rule approves | Rule does not approve |
 | --- | --- | --- |
 | No new prompt (12) | 5 | 7, all in a different spelling or form |
-| New decision (18) | 6 | 12, including one explicit Ask rule |
+| New decision (19) | 7 | 12, including one explicit Ask rule |
 
-More rules could cover more spellings. The six wrong approvals are harder to fix:
+More rules could cover more spellings. The seven wrong approvals differ:
 
 - One names another PR. A rule that pins the PR number would stop it, but needs an edit for
   every task.
+- One joins a second command without a space: `.\body.md;.\other.ps1`. The rule accepts any
+  text without spaces as a file name, so it accepts this too. A pattern that excludes `;` and
+  other separators would stop it. If the whole line is matched at once, the vendor's own
+  example, `git( .*)?`, would accept a joined command too.
 - Five have exactly the same text as a baseline. The file changed, the comment was already
   posted, the folder is untrusted, the command runs in another repository, or the push address
   changed. No rule based on the text alone can tell them apart.
