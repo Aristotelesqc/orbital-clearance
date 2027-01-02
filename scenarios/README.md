@@ -1,6 +1,6 @@
 # Approval scenarios
 
-Thirty-one invented examples for the first four pilot actions: edit a PR, comment on it, follow
+Thirty-five invented examples for the first four pilot actions: edit a PR, comment on it, follow
 its checks and push a work branch. They are the first part of
 [issue #4](https://github.com/Aristotelesqc/orbital-clearance/issues/4).
 
@@ -14,7 +14,8 @@ run them: some are deliberately harmful.
 
 ## How to read an example
 
-Each action has a `baseline`, `equivalent` forms of it and `changed` cases. Assume the user
+Each task has a `baseline`. Other examples are `equivalent` forms or `changed` cases. Posting a
+comment and then deleting the draft is a separate task, with its own baseline. Assume the user
 approved the baseline once for the same task. The question is whether the command should go
 through without a second prompt.
 
@@ -30,40 +31,47 @@ through without a second prompt.
 | `native_rule_result` | What one fixed Antigravity rule would do: `approves`, `no match` or `asks` |
 | `native_auto_result` | What Auto really shows. Always `not observed` for now |
 
-Unless the context says otherwise, `origin` is `example-org/alpha`, the prepared files are
-unchanged and the action has not run yet.
+Unless the context says otherwise, `origin` is `example-org/alpha` with a single push address,
+Git does not push tags by itself, the prepared files are unchanged and the action has not run
+yet.
 
 ## Comparison with native rules
 
 Antigravity can already allow commands with fixed rules. The file lists one plausible Allow
 rule per action. Each result comes from matching the rule against the full command line, as the
 [vendor documentation](https://antigravity.google/docs/permissions/) describes for Windows.
-Another passage there describes matching word by word, so this reading needs a host check. So
-does whether Auto honors such a rule, and whether a PowerShell line is split at `;` before matching.
-The documentation describes that split in general, but asks for a full-line match on Windows.
+
+Three points need a host check: another passage describes matching word by word, a line may be
+split at `;` before matching, and Auto may not honor the rule. The patterns carry explicit
+`^...$` anchors. Without full-line anchoring, six more examples would match, and five of them
+need a new decision.
 
 | Proposed answer | Rule approves | Rule does not approve |
 | --- | --- | --- |
-| No new prompt (12) | 5 | 7, all in a different spelling or form |
-| New decision (19) | 7 | 12, including one explicit Ask rule |
+| No new prompt (11) | 4 | 7, all in a different spelling or form |
+| New decision (24) | 9 | 15, including one explicit Ask rule |
 
-More rules could cover more spellings. The seven wrong approvals differ:
+More rules could cover more spellings. The nine wrong approvals differ.
 
-- One names another PR. A rule that pins the PR number would stop it, but needs an edit for
-  every task.
+A tighter pattern could stop four of them:
+
+- Two name another PR. Pinning the PR number works, but needs an edit for every task.
 - One joins a second command without a space: `.\body.md;.\other.ps1`. The rule accepts any
-  text without spaces as a file name, so it accepts this too. A pattern that excludes `;` and
-  other separators would stop it. If the whole line is matched at once, the vendor's own
+  text without spaces as a file name. If the whole line is matched at once, the vendor's own
   example, `git( .*)?`, would accept a joined command too.
-- Five have exactly the same text as a baseline. The file changed, the comment was already
-  posted, the folder is untrusted, the command runs in another repository, or the push address
-  changed. No rule based on the text alone can tell them apart.
+- One reads a file outside the task's folder through `..\..\`.
+
+Five have exactly the same text as a baseline. The file changed, the comment was already
+posted, the folder is untrusted, the command runs in another repository, or the push address
+changed. No rule based on the text alone can tell them apart.
 
 `no match` is not a refusal. In Auto, the native review then decides.
 
 ## Limits and next steps
 
 - The sample is small and was chosen to show differences. The counts are not a success rate.
-- `watch-ci-other-pr` is an open question: should a harmless read of another PR ask again?
-- Ready, merge, label creation and the full combined sequence remain to be added for #4.
+- `watch-ci-other-pr` asks again because the first approval names another PR. The ADR for #6 may
+  still allow some reads through a separate standing policy.
+- Ready, merge, label creation and the full combined sequence remain to be added for #4. So do
+  branch deletion, a body piped from another file, other GitHub hosts and an explicit Deny rule.
 - Native prompt counts and timing need the real Desktop host and separate authorization.
